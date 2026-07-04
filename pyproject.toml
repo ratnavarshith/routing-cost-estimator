@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "routing-cost-estimator"
+version = "0.1.0"
+description = "Fast SABRE-free pre-flight estimator for Qiskit routing overhead: a graph-distance heuristic that pre-ranks backends for a circuit without running the full transpile."
+requires-python = ">=3.9"
+readme = "README.md"
+dependencies = [
+    "qiskit>=1.0",
+    "numpy",
+    "networkx",
+    "scipy",
+    "matplotlib",
+    "pandas",
+    # Circuit generators and backend loaders are reused from the sibling project.
+    # Installed editable in the shared .venv; kept as a plain requirement here so
+    # `import scxb` resolves. Install with: pip install -e ../superstaq-cross-compiler-benchmark
+    "superstaq-cross-compiler-benchmark",
+]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[tool.setuptools.packages.find]
+include = ["rce*", "examples*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

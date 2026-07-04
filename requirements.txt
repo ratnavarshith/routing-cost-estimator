@@ -1,0 +1,9 @@
+qiskit>=1.0
+numpy
+networkx
+scipy
+matplotlib
+pandas
+# Reused circuit generators / backend loaders. Install editable from the monorepo:
+#   pip install -e ../superstaq-cross-compiler-benchmark
+# (Also brings in qiskit-ibm-runtime for FakeSherbrooke, transitively.)
