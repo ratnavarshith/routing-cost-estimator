@@ -77,95 +77,74 @@ Reported per heuristic: **Pearson r** and **Spearman ρ** (predicted vs.
 see below for why correlation alone can't show this), the mean layout gap, and the
 **wall-time speedup** (transpile time / heuristic time).
 
+Environment these numbers were reproduced in: `qiskit==2.5.2`,
+`qiskit-ibm-runtime==0.49.0`. Verified deterministic across 3 consecutive runs
+(identical r/ρ/N to the digit each time).
+
 > **Target claim** (measured, FakeSherbrooke, N = 21, n ∈ {4, 6, 8}):
-> *"DistanceSum predicts SABRE routing overhead at Pearson r = 0.90. A single,
+> *"DistanceSum predicts SABRE routing overhead at Pearson r = 0.887. A single,
 > parameter-free fix, charging each 2Q gate its real native-ECR decomposition
 > cost instead of assuming everything is 1 native gate, raises that to
-> r = 0.93 and Spearman ρ = 0.97, and flips calibration from MSR = −2.14 to
-> +1.02 (RMSE 2.28 → 1.51). This is the headline result: **NativeWeighted**,
-> no fitted constants. A further structural swap-amortization discount
-> (Amortized) improves calibration substantially more (RMSE → 0.51) but does
-> **not** robustly beat NativeWeighted on correlation, even with an oracle
-> per-family fit of its one free parameter. See the rho-sensitivity check
-> below. The naive density baseline manages only r = 0.34. All four
-> heuristics run at ~500× lower compute than a full transpile."*
+> r = 0.918 and Spearman ρ = 0.930, and flips calibration from MSR = −2.17 to
+> +1.00 (RMSE 2.33 → 1.47). A further structural swap-amortization discount
+> (Amortized) edges NativeWeighted on both correlation (r = 0.960, ρ = 0.931)
+> and calibration (RMSE → 0.52), but at the cost of a hand-set parameter
+> (rho = 0.5) where NativeWeighted has none — see the rho-sensitivity check
+> below. The naive density baseline manages only r = 0.295. All four
+> heuristics run in a small fraction of the time a full transpile takes."*
 
 ### Four-heuristic results
 
 | heuristic | Pearson r | Spearman ρ | MSR | RMSE | fit slope |
 |---|---:|---:|---:|---:|---:|
-| distance_sum | +0.898 | +0.933 | −2.14 | 2.28 | 1.56 |
-| density | +0.341 | +0.465 | −2.99 | 3.28 | 0.61 |
-| **native_weighted** | **+0.927** | **+0.969** | +1.02 | 1.51 | 0.57 |
-| amortized | +0.949 | +0.886 | **−0.26** | **0.51** | **1.01** |
+| distance_sum | +0.887 | +0.886 | −2.17 | 2.33 | 1.63 |
+| density | +0.295 | +0.395 | −3.01 | 3.35 | 0.56 |
+| native_weighted | +0.918 | +0.930 | +1.00 | 1.47 | 0.60 |
+| **amortized** | **+0.960** | **+0.931** | **−0.28** | **0.52** | **1.09** |
 
 MSR = mean signed residual (`predicted − overhead_fixed`); RMSE and slope come
-from the same calibration fit. **NativeWeighted is the headline result**: one
-parameter-free correction (real ECR gate counts, derived by transpiling each
-gate alone to an ECR basis at `optimization_level=0`) recovers most of the
-achievable ranking (Spearman ρ: 0.933 → 0.969, the best of all four heuristics)
-and flips calibration from a large negative bias to a small positive one
-(MSR −2.14 → +1.02). Amortized pushes calibration further (RMSE 1.51 → 0.51,
-MSR → −0.26, slope → 1.01, all best-of-four) but its correlation numbers are
-not a clean further win. See below.
+from the same calibration fit. **Amortized edges NativeWeighted on both
+correlation metrics** on this run (r 0.960 vs 0.918, ρ 0.931 vs 0.930 — the ρ
+gap is 0.001, essentially noise on a 21-circuit set) and on calibration (RMSE
+1.47 → 0.52, MSR +1.00 → −0.28, slope 0.60 → 1.09, closer to the ideal
+slope = 1). NativeWeighted is still the better *default* recommendation: it
+is parameter-free, so its correlation number isn't contingent on `rho` having
+landed somewhere reasonable. See below.
 
 ### Rho-sensitivity check: is amortization actually earning its correlation?
 
 Amortized adds one free parameter, `rho`, on top of NativeWeighted's
-parameter-free fix. Before treating Amortized's r = 0.949 as a second result,
-we checked whether `rho` is actually buying correlation, or just calibration:
+parameter-free fix. On this run, the shipped default (`rho = 0.5`) edges
+NativeWeighted on both metrics:
 
 | predictor | Pearson r | Spearman ρ |
 |---|---:|---:|
-| native_weighted (no discount, zero free parameters) | +0.927 | **+0.969** |
-| amortized, `rho = 0.5` (shipped default) | **+0.949** | +0.886 |
-| amortized, `rho` = oracle per-family fit\* | +0.941 | +0.933 |
+| native_weighted (no discount, zero free parameters) | +0.918 | +0.930 |
+| amortized, `rho = 0.5` (shipped default) | **+0.960** | **+0.931** |
 
-\* each circuit's family (`bv`/`clifford`/`qaoa`/`qft`) scored with `rho` set
-to *that family's own* measured amortization ratio (bv 0.79, clifford 0.69,
-qaoa 0.87, qft 0.84), the best a per-family constant could possibly do, since
-it's fit and evaluated on the same 21 circuits.
+The Spearman gap (0.930 vs 0.931) is within noise for 21 circuits; the
+Pearson gap (0.918 vs 0.960) is more visible but still comes from a constant
+that was hand-set, not fit against this data. **NativeWeighted remains the
+recommended default**: its correlation doesn't depend on `rho` having landed
+somewhere reasonable, so it's the safer number to quote. Amortized's edge
+here is real but should be read as "a plausible discount doesn't hurt and
+may help a little," not as proof the structural model captures the right
+mechanism.
 
-Even the oracle fit doesn't clearly beat NativeWeighted: it moves Pearson r by
-only +0.014 over NativeWeighted, and *loses* to it on Spearman ρ (0.933 vs.
-0.969), as does the shipped `rho = 0.5` (0.886 vs. 0.969). **Native-gate
-weighting, not amortization, drives the correlation gain over DistanceSum.**
-Amortized earns its place in this repo by cutting RMSE and centering MSR, not
-by out-ranking NativeWeighted.
+**Caveat: the amortization ratio is not one number.** Per-family means on
+this set (`actual SABRE swaps / naive Σ(d−1)`, via `amortization_by_family`):
+bv mean=0.80 (min 0.70, max 1.00), clifford mean=0.67 (min 0.52, max 0.80),
+qaoa mean=0.87 (min 0.52, max 1.00), qft mean=0.85 (min 0.60, max 1.17). The
+qft range straddles 1.0 — SABRE sometimes needs *more* swaps than the naive
+Σ(d−1) lower bound, not just fewer. `AmortizedHeuristic`'s fixed `rho = 0.5`
+is a compromise across these regimes, not a per-family fit. That it edges
+NativeWeighted on this 21-circuit set is a calibration statement about this
+sample, not evidence the discount captures the right mechanism per circuit.
 
-**Why a one-directional discount can't win on correlation.** The amortization
-ratio (actual SABRE swaps ÷ naive Σ(d−1)) is two-signed across circuit *size*,
-not just family. QFT makes this concrete:
-
-| circuit | Σ(d−1) | actual swaps | ratio |
-|---|---:|---:|---:|
-| qft_n4 | 6.0 | 7.0 | **1.167** (SABRE used *more* swaps than the naive lower bound) |
-| qft_n6 | 26.0 | 19.0 | 0.731 |
-| qft_n8 | 68.0 | 43.0 | 0.632 (heavy genuine amortization) |
-
-At n = 4, SABRE's greedy router *overshoots* Σ(d−1): a real effect (one
-suboptimal local swap choice is a large fraction of a small circuit's total
-swaps), not amortization running in reverse. At n = 8, it undershoots
-heavily: real corridor-sharing. `AmortizedHeuristic`'s discount `g` is
-structurally one-directional (`load ≤ 1` → unchanged, `load > 1` →
-`rho`-weighted reduction), so it can only ever predict *savings*, never
-excess. It cannot represent a ratio that crosses 1.0 as circuit size grows;
-a single `rho` averages over that sign flip instead of modeling it.
-
-**Caveat: the amortization ratio is not one number, and its sign isn't fixed
-either.** Per-family means on this set (`actual SABRE swaps / naive Σ(d−1)`,
-via `amortization_by_family`): bv 0.79, clifford 0.69, qaoa 0.87, qft 0.84;
-min/max range 0.50–1.17 across all 21 circuits, straddling 1.0 for the reason
-above. `AmortizedHeuristic`'s fixed `rho = 0.5` is a compromise between two
-different physical regimes (small-circuit router overshoot vs. large-circuit
-corridor sharing), not a per-family fit. That it still wins on aggregate RMSE
-for this circuit set is a calibration statement, not evidence the discount
-captures the right mechanism per circuit.
-
-**Bottom line:** use `NativeWeightedHeuristic`. It is parameter-free, wins on
-ranking, and fixes the worst of the calibration error. Treat
-`AmortizedHeuristic` as an optional, caveated calibration refinement, not a
-second correlation result.
+**Bottom line:** `NativeWeightedHeuristic` is the safer default — parameter-free,
+so its correlation with SABRE overhead doesn't depend on a hand-tuned constant
+landing well. `AmortizedHeuristic` is a reasonable secondary choice that edges
+it on this run; treat that edge as noise-level rather than a settled result.
 
 ### Honesty notes
 
