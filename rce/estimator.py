@@ -1,10 +1,9 @@
 """RoutingCostEstimator AnalysisPass plus functional ranking shortcuts.
 
-The AnalysisPass is the spec-mandated form: drop it into a PassManager and it
-writes `property_set["predicted_routing_overhead"]`. But ranking many backends
-by building a PassManager each time is wasteful, so `predict_overhead` and
-`rank_backends` call the same heuristic directly — the pass and the functions
-share one `CostHeuristic`.
+Drop the pass into a PassManager and it writes
+`property_set["predicted_routing_overhead"]`. Ranking many backends by
+building a PassManager each time is wasteful though, so `predict_overhead` and
+`rank_backends` call the same `CostHeuristic` directly instead.
 """
 from __future__ import annotations
 

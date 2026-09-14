@@ -1,28 +1,10 @@
 """Validation harness: does the heuristic actually predict SABRE overhead?
 
-For every (heuristic, circuit) cell we record the prediction, the primary
-ground truth (overhead_fixed), the secondary (overhead_opt3), the layout gap,
-and both wall times. From those rows we report, per heuristic:
-
-  - Pearson r and Spearman rho of predicted vs overhead_fixed  (the target claim)
-  - calibration: mean signed residual, RMSE, fit slope/intercept (see
-    `calibration` docstring — Pearson/Spearman are affine-invariant, so a
-    heuristic can correlate perfectly while still being wrong in absolute
-    scale; this is the only thing that can show a calibration fix)
-  - mean layout-absorption gap                                 (how much a smart
-                                                                 layout saves)
-  - wall-time ratio: full transpile time / heuristic time      (the speedup)
-
-Circuits are the canonical set from scxb.make_default_specs (QAOA line/ring/
-complete/er + QFT + BV + Clifford) at n in {4, 6, 8}. Results persist to
-JSON+CSV mirroring scxb.sweep.save_results.
-
-`amortization_by_family` is a separate diagnostic (not part of ValidationRow):
-it measures, per circuit, the ratio of SABRE's actual swap count to the naive
-un-amortized sum(d-1) prediction, grouped by circuit family. That ratio is what
-AmortizedHeuristic's single global `rho` is trying to approximate with one
-number — if the ratio varies a lot across families, a fixed rho is a
-compromise (it may fit dense circuits while overcorrecting sparse ones).
+Runs every heuristic against ground truth over the canonical circuit set
+(QAOA line/ring/complete/er + QFT + BV + Clifford at n in {4, 6, 8}), then
+reports Pearson r / Spearman rho, calibration (mean signed residual, RMSE,
+fit slope), mean layout-absorption gap, and the wall-time speedup. Results
+persist to JSON+CSV mirroring scxb.sweep.save_results.
 """
 from __future__ import annotations
 
