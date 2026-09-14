@@ -1,59 +1,7 @@
-"""Cost heuristics: predict routing overhead from graph structure alone.
+"""Predict routing_overhead (compiled_2q / original_2q) without transpiling.
 
-A `CostHeuristic` maps a (circuit, coupling) pair to a predicted
-`routing_overhead` (the ratio compiled-2Q / original-2Q that a real transpile
-would produce), without running the transpiler.
-
-Four heuristics:
-
-  DistanceSumHeuristic (baseline #1 — do not modify, see Phase 5 plan)
-      Under a FIXED trivial layout (logical qubit i -> physical qubit i), every
-      2Q interaction sits at some coupling-graph distance d. Making a distance-d
-      pair adjacent costs ~d-1 inserted swaps, and each swap is one extra 2Q op
-      at the routing stage, so the routed cost of that interaction is
-      1 + (d-1) = d. Summed over all 2Q gates that gives predicted_two_q_after;
-      dividing by the 2Q count gives predicted_overhead = mean(d). Distance 1
-      (adjacent) contributes 1 -> no overhead, exactly as intended.
-
-  DensityHeuristic (baseline #2 — do not modify)
-      Ignores actual distances. Compares interaction-graph connectivity to
-      coupling-map connectivity as a single crude ratio. Included so the harness
-      can show the distance-aware heuristic genuinely beats a naive one.
-
-  NativeWeightedHeuristic (Phase 5)
-      DistanceSum implicitly assumes every 2Q gate — including inserted SWAPs —
-      costs exactly 1 native 2Q gate. On ECR-native hardware (no native cx or
-      swap) that's wrong twice over: a SWAP decomposes to 3 native ECR gates,
-      and non-CX-like interactions (RZZ, CP, ...) decompose to more than 1.
-      Verified by transpiling each gate alone to an ECR basis at
-      optimization_level=0 (no cancellation): cx/cz -> 1 ecr, rzz/cp/crz/rzx ->
-      2 ecr, swap -> 3 ecr. NativeWeighted charges each interaction its real
-      decomposition cost instead of a flat 1. It does NOT model SABRE's swap
-      amortization — see AmortizedHeuristic for that. Because a *global* swap
-      reweighting is an affine transform of DistanceSum's mean(d), Pearson r and
-      Spearman rho are proven identical to DistanceSum's when base_cost is
-      constant across all gates in a circuit; only per-gate base heterogeneity
-      (e.g. a circuit mixing cx and rzz) can move correlation at all.
-
-  AmortizedHeuristic (Phase 5, the structural one)
-      SABRE reuses partially-built swap corridors: routing one interaction can
-      leave qubits already useful for routing a second, nearby interaction, so
-      the true swap count is usually *below* the naive sum of independent
-      (d-1) costs. AmortizedHeuristic estimates this by routing every unique
-      interacting qubit pair along its coupling-map shortest path, spreading
-      that pair's (d-1) swap-units evenly across the path's d edges, and then
-      discounting any coupling-map edge that ends up serving more than one
-      pair's path (a concave discount past load 1.0 — see class docstring).
-      With no overlapping paths this reduces EXACTLY to NativeWeighted; with
-      unit weights and no overlap it reduces EXACTLY to DistanceSum.
-
-Honesty note on the amortization discount: a corridor is only ever charged once
-per DISTINCT qubit pair, so a circuit that reuses the same pair across several
-gates (e.g. multi-layer QAOA) is modeled as SABRE keeping that pair adjacent
-after the first swap rather than re-routing every layer. That's a deliberate
-physical assumption, not an artifact — but it does mean the NativeWeighted
-reduction only holds exactly for circuits with no repeated qubit pairs (see
-tests/test_heuristics.py for the exact boundary circuits).
+Four heuristics: distance-sum, density (naive control), native-weighted (ECR
+costs), amortized (shared swap corridors). Reductions pinned in tests.
 """
 from __future__ import annotations
 
@@ -171,11 +119,10 @@ class DistanceSumHeuristic(CostHeuristic):
 class DensityHeuristic(CostHeuristic):
     """Baseline: interaction-graph connectivity vs coupling-map connectivity.
 
-    A distance-blind control. One reasonable form: mean degree of the circuit's
-    interaction graph divided by the coupling map's average degree — higher when
-    the circuit is denser than the hardware can support. The exact form is a
-    Phase 2 choice; it must remain distance-agnostic so it is a fair 'naive'
-    baseline for DistanceSum to beat.
+    A distance-blind control: mean degree of the circuit's interaction graph
+    divided by the coupling map's average degree, higher when the circuit is
+    denser than the hardware can support. Must stay distance-agnostic so it's
+    a fair naive baseline for DistanceSum to beat.
     """
 
     name = "density"
@@ -183,7 +130,7 @@ class DensityHeuristic(CostHeuristic):
     def predict(self, circuit: QuantumCircuit, coupling: CouplingData) -> float:
         pairs = iter_two_q_pairs(circuit)
         if not pairs:
-            return 0.0  # matches scxb: routing_overhead = 0.0 when two_q_before == 0
+            return 0.0  # no 2q gates -> nothing to route
 
         # Dedupe repeated interactions into a simple graph: density asks "how
         # interconnected must the qubits be", not "how many gates are there".
@@ -201,15 +148,11 @@ class NativeWeightedHeuristic(CostHeuristic):
     predicted_overhead = mean over 2Q occurrences of
         base_cost(gate_name) + swap_native * (distance - 1)
 
-    `swap_native` and `base_cost` are injectable so the exact reduction to
-    DistanceSumHeuristic is directly testable: with swap_native=1.0 and
-    base_cost=lambda _: 1.0, this is bit-for-bit `1.0 + 1.0*(d-1) == d`, the
-    same value DistanceSum computes for every interaction — so the two
-    heuristics agree exactly, term for term (see tests/test_heuristics.py).
-    That equivalence is also the reason a *global* reweighting alone cannot be
-    expected to change Pearson r / Spearman rho: it's an affine transform of
-    DistanceSum's mean(d). Only per-gate base heterogeneity within one circuit
-    (e.g. cx costing 1 next to rzz costing 2) can move correlation at all.
+    With swap_native=1.0 and base_cost=lambda _: 1.0 this collapses to
+    DistanceSum term-for-term (see test_heuristics). That also means a global
+    reweighting alone can't move Pearson r / Spearman rho — it's just an
+    affine transform of DistanceSum's mean(d). Only per-gate cost heterogeneity
+    within a circuit (cx at 1 next to rzz at 2) can move correlation.
     """
 
     name = "native_weighted"
@@ -225,7 +168,7 @@ class NativeWeightedHeuristic(CostHeuristic):
     def predict(self, circuit: QuantumCircuit, coupling: CouplingData) -> float:
         ops = iter_two_q_ops(circuit)
         if not ops:
-            return 0.0  # matches scxb: routing_overhead = 0.0 when two_q_before == 0
+            return 0.0
 
         total = 0.0
         for name, a, b in ops:
@@ -237,38 +180,21 @@ class NativeWeightedHeuristic(CostHeuristic):
 class AmortizedHeuristic(CostHeuristic):
     """Native-gate cost model plus a structural discount for shared corridors.
 
-    SABRE can route two nearby interactions through overlapping swap paths,
-    reusing work: once qubits are partway moved together for one interaction,
-    a second interaction along the same corridor may need fewer additional
-    swaps than an independent (d-1) estimate assumes. This heuristic:
+    SABRE can route two nearby interactions through overlapping swap paths, so
+    routing one can leave qubits already partway useful for the next. Each
+    unique qubit pair spreads its (d-1) swap cost evenly across its
+    shortest-path edges; edges shared by more than one pair get a concave
+    discount above load 1.0 (rho=0.5 by default: an extra interaction on an
+    already-used corridor costs about half of a fresh one).
 
-      1. Dedupes interactions to unique logical qubit PAIRS. A swap corridor
-         is charged once per distinct pair, however many times that pair
-         interacts (see the module honesty note on repeated pairs) — base
-         gate cost, in contrast, is still charged once per OCCURRENCE.
-      2. For each unique pair, takes its coupling-map shortest path (length d
-         edges) and spreads its (d-1) swap-units evenly across the path's d
-         edges: weight (d-1)/d per edge. (d=1: weight 0, no routing needed.)
-      3. Accumulates `load(e)`, the total weight routed through each edge e
-         across all unique pairs' paths.
-      4. Applies a concave discount `g` to each edge's load before summing:
-         no discount below load 1 (no overlap yet), `rho` marginal cost above
-         it (rho=1 disables the discount; the default 0.5 encodes "an extra
-         interaction sharing an already-used corridor costs about half as
-         much as a fresh one" — see Phase 5 plan for the empirical anchor).
-      5. predicted_overhead = [ sum(base_cost per occurrence) +
-                                 swap_native * S_hat ] / n_occurrences,
-         where S_hat = sum of the discounted per-edge loads.
+    Corridors are charged once per distinct qubit pair, not per occurrence, so
+    a circuit that reuses a pair across layers (e.g. QAOA) is modeled as SABRE
+    keeping that pair adjacent after the first swap rather than re-routing it
+    every time.
 
-    Boundary reductions (exact, see tests/test_heuristics.py):
-      - No two pairs share a coupling-map edge -> every load <= 1 -> g is the
-        identity everywhere -> S_hat = sum(d-1) over pairs -> equals
-        NativeWeightedHeuristic exactly (same swap_native, same base_cost).
-      - The above, plus swap_native=1.0 and base_cost=lambda _: 1.0 -> equals
-        DistanceSumHeuristic exactly.
-      - rho=1.0 -> the discount is never applied (g is the identity for any
-        load) -> equals NativeWeightedHeuristic exactly, for any circuit whose
-        2Q gates use pairwise-distinct qubit pairs (see module honesty note).
+    With no overlapping paths this reduces to NativeWeighted; add unit weights
+    and it reduces further to DistanceSum (see test_heuristics for the
+    boundary circuits).
     """
 
     name = "amortized"
@@ -309,7 +235,7 @@ class AmortizedHeuristic(CostHeuristic):
     def predict(self, circuit: QuantumCircuit, coupling: CouplingData) -> float:
         ops = iter_two_q_ops(circuit)
         if not ops:
-            return 0.0  # matches scxb: routing_overhead = 0.0 when two_q_before == 0
+            return 0.0
 
         base_total = sum(self.base_cost(name) for name, _, _ in ops)
         unique_pairs = {frozenset((a, b)) for _, a, b in ops}
