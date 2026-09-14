@@ -186,7 +186,7 @@ second correlation result.
   Amortized above, kept here for the record). On FakeSherbrooke (ECR-native, no
   native `swap`/`cx`), a single SWAP costs ~3 native 2Q gates after basis
   translation, but DistanceSum's `cost(d) = d` model assumes 1 gate per unit of
-  distance. The Phase 4 scatter plot showed every DistanceSum point sitting
+  distance. The scatter plot shows every DistanceSum point sitting
   *above* the `y = x` line as a result: a **relative**, not absolute,
   predictor of overhead on this hardware. This was caught empirically (see
   `groundtruth.py` docstring): an earlier version of the ground-truth
@@ -242,27 +242,4 @@ Pearson r); `corr.png` bars Pearson r and Spearman ρ; `calibration.png` bars
 mean signed residual and RMSE, the metric that shows a calibration fix even
 when correlation barely moves.
 
-## Status
-
-All five phases are complete and passing (`pytest -q` → 46 passed):
-
-- **Phase 1**: package scaffold, `CostHeuristic` ABC, `CouplingData`,
-  2Q-interaction extractor.
-- **Phase 2**: `DistanceSumHeuristic` / `DensityHeuristic` math,
-  `RoutingCostEstimator` AnalysisPass, `rank_backends`.
-- **Phase 3**: ground truth (`TrivialLayout+SabreSwap`, basis-translated to
-  the target's native gates, vs. real opt-3), validation harness, correlations.
-- **Phase 4**: `scatter.png` / `corr.png` plots; DistanceSum/Density results
-  measured on FakeSherbrooke, n ∈ {4, 6, 8}, N = 21.
-- **Phase 5**: `NativeWeightedHeuristic` (honest native-gate costs) and
-  `AmortizedHeuristic` (shared swap-corridor discount), each with exact
-  boundary reductions to the heuristic before it; `calibration()` and
-  `amortization_by_family()` diagnostics; `calibration.png`. Result:
-  **NativeWeighted is the headline**: one parameter-free correction reaches
-  r = 0.927 / ρ = 0.969 and fixes calibration (MSR −2.14 → +1.02). Amortized
-  is a caveated secondary result: it improves calibration further
-  (RMSE → 0.51) but does not robustly beat NativeWeighted on correlation, even
-  with an oracle per-family fit of its `rho`. The true amortization ratio is
-  two-signed across circuit size (router overshoot at small n, genuine
-  sharing at large n), which a single-direction discount can't capture. See
-  the rho-sensitivity check above.
+`pytest -q` → 46 passed.
