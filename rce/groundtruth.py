@@ -1,31 +1,11 @@
-"""Ground-truth routing overhead, measured two ways for one circuit.
+"""Ground truth for one circuit: overhead_fixed (TrivialLayout + SabreSwap only,
+no layout search) vs overhead_opt3 (real opt-3 transpile). layout_gap is what a
+smart layout saves over the heuristic's fixed-layout assumption.
 
-overhead_fixed (PRIMARY) — the controlled, apples-to-apples target. We pin the
-    identity layout the heuristic assumes (TrivialLayout), then run *only* SABRE
-    routing (SabreSwap) on the heavy-hex coupling map and count inserted swaps.
-    No smart layout, no gate optimization: what remains is pure routing cost
-    under the same fixed layout the distance-sum sees.
-
-    Critically, the count must be taken in the backend's *native* basis, not in
-    whatever gates the circuit happened to arrive in. Heavy-hex backends (e.g.
-    FakeSherbrooke) have no native `cx` or `swap` — only `ecr`. A `SabreSwap`
-    pass alone leaves `SwapGate`/`RZZGate` un-decomposed, so counting them as
-    "one 2Q op" each undercounts a SWAP that actually costs ~3 native ECR gates
-    once translated. That mismatch was caught empirically: it made overhead_fixed
-    come out *below* overhead_opt3, implying the naive trivial layout beats
-    SABRE's own layout search — backwards, and purely a unit-counting artifact.
-    Passing `basis_gates=backend.target.operation_names` fixes it by appending
-    a `BasisTranslator` after `SabreSwap`, so both sides of the comparison count
-    the same thing: native 2Q gates post-translation.
-
-overhead_opt3 (SECONDARY) — the real Qiskit opt-3 SABRE transpile, which is free
-    to pick a good layout and cancel gates. Recorded so the report can show the
-    *layout-absorption gap*: how much overhead a smart layout removes that a
-    fixed-layout heuristic can never predict.
-
-Honesty note: TrivialLayout on heavy-hex maps the circuit onto physical qubits
-0..n-1 — a specific sub-region of Sherbrooke. That particular region *is* the
-fixed assumption being validated; a different pinned region would shift numbers.
+Caught a basis bug building this: without translating to native gates first,
+an un-decomposed SWAP counts as one 2Q op instead of ~3 ECR gates, which made
+overhead_fixed come out below overhead_opt3 (backwards). basis_gates fixes it
+by counting both sides in the same native basis.
 """
 from __future__ import annotations
 
