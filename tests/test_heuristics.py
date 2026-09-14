@@ -17,7 +17,7 @@ def _line_coupling(n):
     return from_coupling_map([(i, i + 1) for i in range(n - 1)])
 
 
-# --- iter_two_q_pairs (Phase 1) ---
+# --- iter_two_q_pairs ---
 
 def test_iter_two_q_pairs_extracts_cx_indices():
     qc = QuantumCircuit(3)

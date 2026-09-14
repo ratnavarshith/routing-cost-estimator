@@ -1,6 +1,6 @@
 """Tests for CouplingData (distance caching + degree).
 
-coupling.py is implemented in Phase 1, so these run now.
+coupling.py is implemented, so these run now.
 """
 import networkx as nx
 import pytest

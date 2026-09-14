@@ -10,7 +10,7 @@ def _line_coupling(n):
     return from_coupling_map([(i, i + 1) for i in range(n - 1)])
 
 
-# --- coercion (Phase 1) ---
+# --- coercion ---
 
 def test_as_coupling_data_passthrough():
     cd = _line_coupling(3)
